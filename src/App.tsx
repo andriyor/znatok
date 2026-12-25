@@ -42,9 +42,12 @@ function Shell({ setLang }: { setLang: (l: Lang) => void }) {
           {(['build', 'lessons', 'book', 'pdf', 'parts'] as const).map((k) => (
             <button key={k} className={tab === k ? 'active' : ''} onClick={() => setTab(k)}>{t.ui.tabs[k]}</button>
           ))}
-          <select className="lang" value={t.lang} onChange={(e) => setLang(e.target.value as Lang)} aria-label="Language">
-            {(Object.keys(DICTS) as Lang[]).map((l) => <option key={l} value={l}>{DICTS[l].ui.lang}</option>)}
-          </select>
+        </nav>
+        <nav className="lang" aria-label="Language">
+          {(Object.keys(DICTS) as Lang[]).map((l) => (
+            <button key={l} className={t.lang === l ? 'active' : ''} title={DICTS[l].ui.lang} lang={l}
+              onClick={() => setLang(l)}>{l === 'uk' ? 'UA' : 'EN'}</button>
+          ))}
         </nav>
       </header>
       {tab === 'build' && (
