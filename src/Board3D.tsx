@@ -1,8 +1,10 @@
-import { useMemo } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Canvas, type ThreeEvent } from '@react-three/fiber'
 import { OrbitControls, RoundedBox } from '@react-three/drei'
+import type { OrbitControls as OrbitImpl } from 'three-stdlib'
 import * as THREE from 'three'
 import { PART, valueText } from './data/parts'
+import { ghostOf, inBoard, type Carry } from './carry'
 import { ChipDetail, Detail, Stud } from './Parts3D'
 import { COLS, ROWS } from './data/presets'
 import { key, pinsOf, pointsOf, transform, type Env, type Levels, type Placed, type Pt } from './sim'
@@ -68,12 +70,17 @@ function Spacer({ pt, from, to }: { pt: Pt; from: number; to: number }) {
   )
 }
 
+const toStud = (p: THREE.Vector3): Pt => [Math.round(p.x + COLS / 2 - 0.5), Math.round(p.z + ROWS / 2 - 0.5)]
+
 type Props = {
   parts: Placed[]
   levels: Levels
   env: Env
-  pending: Pt | null
-  onPoint: (pt: Pt) => void
+  carry: Carry | null
+  setCarry: (c: Carry | null) => void
+  /** Drop a new part (id 'ghost') or move an existing one. */
+  onDrop: (p: Placed) => void
+  onRemove: (id: string) => void
   onPart: (id: string) => void
   /** Momentary button held (true) or released (false). */
   onHold: (id: string, down: boolean) => void
@@ -81,31 +88,120 @@ type Props = {
   onAction: (id: string, name: string) => void
 }
 
-export function Board3D({ parts, levels, env, pending, onPoint, onPart, onHold, onAction }: Props) {
-  const { layers, spacers } = useMemo(() => stack(parts), [parts])
+const DRAG_PX = 6
+
+export function Board3D({ parts, levels, env, carry, setCarry, onDrop, onRemove, onPart, onHold, onAction }: Props) {
+  const orbit = useRef<OrbitImpl>(null)
+  const [hover, setHover] = useState<Pt | null>(null)
+  const hoverRef = useRef<Pt | null>(null)
+  const hoveredPart = useRef<string | null>(null)
+  const press = useRef<{ part: Placed; grab: Pt; x: number; y: number } | null>(null)
+  const setStud = (pt: Pt | null) => {
+    hoverRef.current = pt
+    setHover((h) => (h?.[0] === pt?.[0] && h?.[1] === pt?.[1] ? h : pt))
+  }
+
+  const others = carry?.base ? parts.filter((p) => p.id !== carry.base!.id) : parts
+  const ghost = carry && hover ? ghostOf(carry, hover) : null
+  const fits = !!ghost && cellsOf(ghost).every(inBoard)
+  const shown = ghost ? [...others, ghost] : others
+  const { layers, spacers } = stack(shown)
+
+  // Latest values for the window listeners below.
+  const live = useRef({ carry, setCarry, onDrop, onRemove, onHold })
+  useEffect(() => { live.current = { carry, setCarry, onDrop, onRemove, onHold } })
+
+  useEffect(() => { if (orbit.current) orbit.current.enabled = !carry }, [carry])
+
+  useEffect(() => {
+    const move = (e: PointerEvent) => {
+      const p = press.current
+      if (!p || Math.hypot(e.clientX - p.x, e.clientY - p.y) < DRAG_PX) return
+      press.current = null
+      if (p.part.on && PART[p.part.code].kind === 'button') live.current.onHold(p.part.id, false)
+      const c: Carry = { code: p.part.code, base: p.part, grab: p.grab, rot: 0, flip: false, drag: true, x: e.clientX, y: e.clientY }
+      live.current.carry = c // a pointerup may come before the next render
+      live.current.setCarry(c)
+    }
+    const up = (e: PointerEvent) => {
+      press.current = null
+      const { carry: c, setCarry: set, onDrop: drop, onRemove: remove } = live.current
+      if (!c) { if (orbit.current) orbit.current.enabled = true; return }
+      // A click on the palette: keep carrying until a stud is clicked.
+      if (c.drag && !c.base && Math.hypot(e.clientX - c.x, e.clientY - c.y) < DRAG_PX) return set({ ...c, drag: false })
+      if (!hoverRef.current) {
+        if (c.base) remove(c.base.id) // dragged off the board
+        if (c.drag) set(null)
+        return
+      }
+      const g = ghostOf(c, hoverRef.current) // not the rendered ghost: the last move may not have rendered yet
+      if (cellsOf(g).every(inBoard)) { drop(g); set(null) } else if (c.drag || c.base) set(null)
+    }
+    const key = (e: KeyboardEvent) => {
+      if (e.target instanceof Element && e.target.closest('input, textarea, select')) return
+      const { carry: c, setCarry: set, onRemove: remove } = live.current
+      const k = e.key.toLowerCase()
+      if (c && k === 'r') set({ ...c, rot: (c.rot + 1) % 4 })
+      else if (c && k === 'f' && PART[c.code].pins) set({ ...c, flip: !c.flip })
+      else if (c && k === 'escape') set(null)
+      else if (!c && (k === 'delete' || k === 'backspace') && hoveredPart.current) remove(hoveredPart.current)
+    }
+    window.addEventListener('pointermove', move)
+    window.addEventListener('pointerup', up)
+    window.addEventListener('keydown', key)
+    return () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); window.removeEventListener('keydown', key) }
+  }, [])
+
+  const partEvents = (p: Placed): Events => ({
+    onPress: (e: ThreeEvent<PointerEvent>) => {
+      if (carry) return
+      e.stopPropagation()
+      if (orbit.current) orbit.current.enabled = false
+      press.current = { part: p, grab: toStud(e.point), x: e.nativeEvent.clientX, y: e.nativeEvent.clientY }
+    },
+    onClick: (e: ThreeEvent<MouseEvent>) => { e.stopPropagation(); if (!carry && e.delta < DRAG_PX) onPart(p.id) },
+    onOver: () => { hoveredPart.current = p.id },
+    onOut: () => { if (hoveredPart.current === p.id) hoveredPart.current = null },
+  })
 
   return (
-    <Canvas camera={{ position: [0, 9, 8], fov: 45 }} shadows>
+    <Canvas camera={{ position: [0, 9, 8], fov: 45 }} shadows style={{ cursor: carry ? 'grabbing' : undefined, touchAction: 'none' }}>
       <color attach="background" args={[env.light ? '#dfe8f5' : '#141824']} />
       <hemisphereLight args={['#ffffff', '#8a94a8', env.light ? 0.8 : 0.1]} />
       <directionalLight position={[5, 10, 5]} intensity={env.light ? 1.8 : 0.2} castShadow
         shadow-mapSize={[2048, 2048]} shadow-camera-left={-7} shadow-camera-right={7} shadow-camera-top={7} shadow-camera-bottom={-7} shadow-bias={-0.0005} />
-      <OrbitControls makeDefault maxPolarAngle={Math.PI / 2.1} />
-      <Board pending={pending} onPoint={onPoint} />
-      {spacers.map(([pt, from, to]) => <Spacer key={`${key(pt)}-${from}`} pt={pt} from={from} to={to} />)}
-      {parts.map((p, i) => (
-        PART[p.code].pins
-          ? <ChipMesh key={p.id} part={p} layer={layers[i]} segs={levels.parts[p.id]?.segs} onClick={(e) => { e.stopPropagation(); onPart(p.id) }}
-            onAction={(name) => onAction(p.id, name)} />
-          : <PartMesh key={p.id} part={p} layer={layers[i]} level={levels.parts[p.id]?.level ?? 0} env={env}
-            onClick={(e) => { e.stopPropagation(); onPart(p.id) }}
-            onHold={PART[p.code].kind === 'button' ? (down) => onHold(p.id, down) : undefined} />
+      <OrbitControls ref={orbit} makeDefault maxPolarAngle={Math.PI / 2.1} />
+      <Board />
+      {/* Catches the pointer anywhere over the table to find the stud under it. */}
+      <mesh rotation={[-Math.PI / 2, 0, 0]} onPointerMove={(e) => { const pt = toStud(e.point); setStud(inBoard(pt) ? pt : null) }}
+        onPointerOut={() => setStud(null)}>
+        <planeGeometry args={[60, 60]} />
+        <meshBasicMaterial visible={false} />
+      </mesh>
+      {ghost && cellsOf(ghost).map((pt) => (
+        <mesh key={key(pt)} position={toWorld(pt, 0.05)} rotation={[-Math.PI / 2, 0, 0]}>
+          <planeGeometry args={[0.9, 0.9]} />
+          <meshBasicMaterial color={fits ? '#2fbf71' : '#e5484d'} transparent opacity={0.45} depthWrite={false} />
+        </mesh>
       ))}
+      {spacers.map(([pt, from, to]) => <Spacer key={`${key(pt)}-${from}`} pt={pt} from={from} to={to} />)}
+      {shown.map((p, i) => {
+        const ev = p === ghost ? undefined : partEvents(p)
+        return PART[p.code].pins
+          ? <ChipMesh key={p.id} part={p} layer={layers[i]} segs={levels.parts[p.id]?.segs} events={ev}
+            onAction={(name) => onAction(p.id, name)} />
+          : <PartMesh key={p.id} part={p} layer={layers[i]} level={p === ghost ? 0 : levels.parts[p.id]?.level ?? 0} env={env} events={ev}
+            onHold={ev && PART[p.code].kind === 'button' ? (down) => onHold(p.id, down) : undefined} />
+      })}
     </Canvas>
   )
 }
 
-function Board({ pending, onPoint }: Pick<Props, 'pending' | 'onPoint'>) {
+type Events = {
+  onPress: (e: ThreeEvent<PointerEvent>) => void; onClick: (e: ThreeEvent<MouseEvent>) => void; onOver: () => void; onOut: () => void
+}
+
+function Board() {
   const studs: Pt[] = []
   for (let y = 0; y < ROWS; y++) for (let x = 0; x < COLS; x++) studs.push([x, y])
   return (
@@ -117,24 +213,18 @@ function Board({ pending, onPoint }: Pick<Props, 'pending' | 'onPoint'>) {
         <boxGeometry args={[COLS + 0.4, 0.08, ROWS + 0.4]} />
         <meshStandardMaterial color="#9aa3b2" />
       </mesh>
-      {studs.map((pt) => {
-        const active = pending && pending[0] === pt[0] && pending[1] === pt[1]
-        return (
-          <mesh key={key(pt)} position={toWorld(pt, 0.02)}
-            onClick={(e) => { e.stopPropagation(); onPoint(pt) }}
-            onPointerOver={(e) => { e.stopPropagation(); document.body.style.cursor = 'pointer' }}
-            onPointerOut={() => { document.body.style.cursor = '' }}>
-            <cylinderGeometry args={[0.16, 0.19, 0.05, 20]} />
-            <meshStandardMaterial color={active ? '#ff9f1c' : '#d3d7dd'} roughness={0.5} />
-          </mesh>
-        )
-      })}
+      {studs.map((pt) => (
+        <mesh key={key(pt)} position={toWorld(pt, 0.02)}>
+          <cylinderGeometry args={[0.16, 0.19, 0.05, 20]} />
+          <meshStandardMaterial color="#d3d7dd" roughness={0.5} />
+        </mesh>
+      ))}
     </group>
   )
 }
 
-function PartMesh({ part, layer, level, env, onClick, onHold }: {
-  part: Placed; layer: number; level: number; env: Env; onClick: (e: ThreeEvent<MouseEvent>) => void
+function PartMesh({ part, layer, level, env, events, onHold }: {
+  part: Placed; layer: number; level: number; env: Env; events?: Events
   onHold?: (down: boolean) => void
 }) {
   const info = PART[part.code]
@@ -148,10 +238,11 @@ function PartMesh({ part, layer, level, env, onClick, onHold }: {
 
   return (
     <group position={[(ax + bx) / 2, y, (az + bz) / 2]} rotation={[0, angle, 0]}
-      onClick={onHold ? (e) => e.stopPropagation() : onClick}
-      onPointerDown={onHold && ((e) => { e.stopPropagation(); onHold(true) })}
+      onClick={onHold ? (e) => e.stopPropagation() : events?.onClick}
+      onPointerDown={events && ((e) => { events.onPress(e); onHold?.(true) })}
       onPointerUp={onHold && (() => onHold(false))}
-      onPointerOut={onHold && (() => part.on && onHold(false))}>
+      onPointerOver={events?.onOver}
+      onPointerOut={events && (() => { events.onOut(); if (part.on) onHold?.(false) })}>
       <RoundedBox args={[len + 0.55, 0.08, 0.55]} radius={0.04} castShadow>
         <meshStandardMaterial color={info.color} />
       </RoundedBox>
@@ -174,8 +265,8 @@ const SEGMENTS: [Pt, Pt][] = [
 ]
 
 /** Multi-pin parts: a flat body (rectangle or triangle) around the pins, studs at the pins. */
-function ChipMesh({ part, layer, segs, onClick, onAction }: {
-  part: Placed; layer: number; segs?: number[]; onClick: (e: ThreeEvent<MouseEvent>) => void; onAction: (name: string) => void
+function ChipMesh({ part, layer, segs, events, onAction }: {
+  part: Placed; layer: number; segs?: number[]; events?: Events; onAction: (name: string) => void
 }) {
   const info = PART[part.code]
   const pins = pinsOf(part)
@@ -208,7 +299,8 @@ function ChipMesh({ part, layer, segs, onClick, onAction }: {
     : [0, info.shape === 'tri' ? 0.086 : 0.191, info.shape === 'tri' ? 0.32 : 0]
 
   return (
-    <group position={[cx, y - 0.04, cz]} onClick={onClick}>
+    <group position={[cx, y - 0.04, cz]} onClick={events?.onClick} onPointerDown={events?.onPress}
+      onPointerOver={events?.onOver} onPointerOut={events?.onOut}>
       <mesh geometry={geo} castShadow>
         <meshStandardMaterial color={info.color} />
       </mesh>

@@ -2,11 +2,12 @@ import { useEffect, useMemo, useState } from 'react'
 import { DICTS, LangContext, initialLang, useT, type Lang } from './i18n'
 import { Mic, Speaker } from './audio'
 import { Board3D } from './Board3D'
-import { PARTS, PART, isMultiPin, studCount, spanOf } from './data/parts'
-import { COLS, PRESETS, ROWS, isFigure, type PresetId } from './data/presets'
+import type { Carry } from './carry'
+import { PARTS, PART, studCount } from './data/parts'
+import { PRESETS, isFigure, type PresetId } from './data/presets'
 import { LESSONS } from './data/lessons'
 import { PDF_OFFSET, SCHEMES, TOTAL_PDF_PAGES, pageImage } from './data/schemes'
-import { Engine, SAMPLE_RATE, pinsOf, type Env, type Levels, type Placed, type Pt } from './sim'
+import { Engine, SAMPLE_RATE, type Env, type Levels, type Placed } from './sim'
 
 type Tab = 'build' | 'lessons' | 'book' | 'pdf' | 'parts'
 
@@ -63,9 +64,7 @@ function Shell({ setLang }: { setLang: (l: Lang) => void }) {
   )
 }
 
-type Mode = { type: 'play' } | { type: 'place'; code: number } | { type: 'erase' }
 const ENV0: Env = { magnet: false, light: true, touch: false, spin: false }
-const inBoard = ([x, y]: Pt) => x >= 0 && y >= 0 && x < COLS && y < ROWS
 
 /** Runs the circuit in real time; returns averaged levels ~10 times a second. */
 function useEngine(parts: Placed[], env: Env, sound: boolean, mic: Mic | null) {
@@ -98,11 +97,8 @@ function Builder({ parts, preset, setParts, openPreset, openPage }: {
 }) {
   const t = useT()
   const [env, setEnv] = useState<Env>(ENV0)
-  const [mode, setMode] = useState<Mode>({ type: 'play' })
-  const [pending, setPending] = useState<Pt | null>(null)
+  const [carry, setCarry] = useState<Carry | null>(null)
   const [hint, setHint] = useState('')
-  const [rot, setRot] = useState(0)
-  const [flip, setFlip] = useState(false)
   const [sound, setSound] = useState(false)
   const [mic, setMic] = useState<Mic | null>(null)
   const { engine, levels } = useEngine(parts, env, sound, mic)
@@ -114,32 +110,14 @@ function Builder({ parts, preset, setParts, openPreset, openPage }: {
   }
   useEffect(() => () => mic?.close(), [mic])
 
-  const onPoint = (pt: Pt) => {
-    if (mode.type !== 'place') return
-    const add = (p: Omit<Placed, 'id'>) => setParts([...parts, { id: crypto.randomUUID(), ...p }])
-    if (isMultiPin(mode.code)) {
-      const p = { code: mode.code, a: pt, rot, flip, pos: 0.5 }
-      if (!pinsOf({ id: '', ...p }).every(inBoard)) return setHint(t.ui.noFit)
-      add(p)
-      return setHint('')
-    }
-    if (!pending) { setPending(pt); setHint(t.ui.secondStud); return }
-    const dx = pt[0] - pending[0], dy = pt[1] - pending[1]
-    const span = spanOf(mode.code)
-    if (dx === 0 && dy === 0) { setPending(null); setHint(''); return }
-    if ((dx !== 0 && dy !== 0) || Math.max(Math.abs(dx), Math.abs(dy)) !== span) {
-      setHint(t.ui.span(mode.code, span + 1))
-      return
-    }
-    add({ code: mode.code, a: pending, b: pt, ...(PART[mode.code].kind === 'varcap' && { pos: 0.5 }) })
-    setPending(null)
-    setHint('')
-  }
+  const onDrop = (p: Placed) => setParts(p.id === 'ghost'
+    ? [...parts, { ...p, id: crypto.randomUUID() }]
+    : parts.map((q) => (q.id === p.id ? p : q)))
+  const onRemove = (id: string) => setParts(parts.filter((p) => p.id !== id))
 
   const update = (id: string, patch: Partial<Placed>) => setParts(parts.map((p) => (p.id === id ? { ...p, ...patch } : p)), false)
 
   const onPart = (id: string) => {
-    if (mode.type === 'erase') return setParts(parts.filter((p) => p.id !== id))
     const p = parts.find((q) => q.id === id)!
     if (PART[p.code].kind === 'switch') update(id, { on: !p.on })
   }
@@ -148,7 +126,6 @@ function Builder({ parts, preset, setParts, openPreset, openPage }: {
   const figure = preset && isFigure(preset) ? preset : null
   const adjustable = parts.filter((p) => ['rheostat', 'varcap'].includes(PART[p.code].kind))
   const kinds = new Set(parts.map((p) => PART[p.code].kind))
-  const placingChip = mode.type === 'place' && isMultiPin(mode.code)
 
   return (
     <main className="builder">
@@ -158,14 +135,14 @@ function Builder({ parts, preset, setParts, openPreset, openPage }: {
           <div className="chips">
             {Object.keys(PRESETS).filter((id) => !isFigure(id)).map((id) => (
               <button key={id} className={preset === id ? 'active' : ''} title={t.title(Number(id))}
-                onClick={() => { openPreset(id); setPending(null) }}>{id}</button>
+                onClick={() => { openPreset(id); setCarry(null) }}>{id}</button>
             ))}
           </div>
           <h3>{t.ui.figures}</h3>
           <div className="chips">
             {Object.keys(PRESETS).filter(isFigure).map((id) => (
               <button key={id} className={preset === id ? 'active' : ''} title={t.figures[id]}
-                onClick={() => { openPreset(id); setPending(null) }}>{id}</button>
+                onClick={() => { openPreset(id); setCarry(null) }}>{id}</button>
             ))}
           </div>
           {figure && <p className="muted"><b>{t.ui.figure(figure)}. {t.figures[figure]}</b></p>}
@@ -179,23 +156,9 @@ function Builder({ parts, preset, setParts, openPreset, openPage }: {
         <section>
           <h3>{t.ui.mode}</h3>
           <div className="chips">
-            <button className={mode.type === 'play' ? 'active' : ''} onClick={() => { setMode({ type: 'play' }); setPending(null) }}>{t.ui.play}</button>
-            <button className={mode.type === 'erase' ? 'active' : ''} onClick={() => { setMode({ type: 'erase' }); setPending(null) }}>{t.ui.erase}</button>
-            <button onClick={() => { setParts([]); setPending(null) }}>{t.ui.clear}</button>
+            <button onClick={() => { setParts([]); setCarry(null) }}>{t.ui.clear}</button>
           </div>
-          <p className="muted">
-            {mode.type === 'play' && t.ui.playHint}
-            {mode.type === 'erase' && t.ui.eraseHint}
-            {mode.type === 'place' && (hint || (placingChip
-              ? t.ui.placeChip(mode.code)
-              : t.ui.placeTwo(mode.code)))}
-          </p>
-          {placingChip && (
-            <div className="chips">
-              <button onClick={() => setRot((rot + 1) % 4)}>{t.ui.rotate} ⟳ {rot * 90}°</button>
-              <button className={flip ? 'active' : ''} onClick={() => setFlip(!flip)}>{t.ui.flip}</button>
-            </div>
-          )}
+          <p className="muted">{hint || (carry ? t.ui.carryHint(carry.code) : t.ui.playHint)}</p>
         </section>
         <section>
           <h3>{t.ui.soundEnv}</h3>
@@ -218,8 +181,11 @@ function Builder({ parts, preset, setParts, openPreset, openPage }: {
           <h3>{t.ui.addPart}</h3>
           <div className="palette">
             {PARTS.map((p) => (
-              <button key={p.code} className={mode.type === 'place' && mode.code === p.code ? 'active' : ''}
-                onClick={() => { setMode({ type: 'place', code: p.code }); setPending(null); setHint('') }}>
+              <button key={p.code} className={carry && !carry.base && carry.code === p.code ? 'active' : ''}
+                onPointerDown={(e) => {
+                  e.currentTarget.releasePointerCapture(e.pointerId) // let a touch drag reach the board
+                  setCarry({ code: p.code, rot: 0, flip: false, drag: true, x: e.clientX, y: e.clientY }); setHint('')
+                }}>
                 <span className="code" style={{ background: p.color }}>{p.code}</span>{t.parts[p.code]}
               </button>
             ))}
@@ -238,7 +204,7 @@ function Builder({ parts, preset, setParts, openPreset, openPage }: {
         </section>
       </aside>
       <div className="stage">
-        <Board3D parts={parts} levels={levels} env={env} pending={pending} onPoint={onPoint} onPart={onPart}
+        <Board3D parts={parts} levels={levels} env={env} carry={carry} setCarry={setCarry} onDrop={onDrop} onRemove={onRemove} onPart={onPart}
           onHold={(id, on) => update(id, { on })} onAction={(id, name) => engine.action(id, name)} />
       </div>
     </main>
