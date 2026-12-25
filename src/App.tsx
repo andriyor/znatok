@@ -8,7 +8,7 @@ import { LESSONS } from './data/lessons'
 import { PDF_OFFSET, SCHEMES, TOTAL_PDF_PAGES, pageImage } from './data/schemes'
 import { Engine, SAMPLE_RATE, pinsOf, type Env, type Levels, type Placed, type Pt } from './sim'
 
-type Tab = 'build' | 'lessons' | 'book' | 'parts'
+type Tab = 'build' | 'lessons' | 'book' | 'pdf' | 'parts'
 
 export default function App() {
   const [lang, setLang] = useState<Lang>(initialLang)
@@ -39,7 +39,7 @@ function Shell({ setLang }: { setLang: (l: Lang) => void }) {
       <header>
         <h1>{t.ui.brand} <small>{t.ui.schemesCount}</small></h1>
         <nav>
-          {(['build', 'lessons', 'book', 'parts'] as const).map((k) => (
+          {(['build', 'lessons', 'book', 'pdf', 'parts'] as const).map((k) => (
             <button key={k} className={tab === k ? 'active' : ''} onClick={() => setTab(k)}>{t.ui.tabs[k]}</button>
           ))}
           <select className="lang" value={t.lang} onChange={(e) => setLang(e.target.value as Lang)} aria-label="Language">
@@ -54,6 +54,7 @@ function Shell({ setLang }: { setLang: (l: Lang) => void }) {
       )}
       {tab === 'lessons' && <Lessons openPreset={openPreset} />}
       {tab === 'book' && <Book page={bookPage} setPage={setBookPage} openPreset={openPreset} />}
+      {tab === 'pdf' && <Pdfs />}
       {tab === 'parts' && <PartsTable />}
     </div>
   )
@@ -314,6 +315,25 @@ function Lessons({ openPreset }: { openPreset: (id: PresetId) => void }) {
         </ul>
         <p className="muted">{t.ui.lessonSource(n)}</p>
       </article>
+    </main>
+  )
+}
+
+const PDFS = ['znatok-320.pdf', 'znatok-999-book-1.pdf'] as const
+
+/** The original manuals in the browser's own PDF viewer. */
+function Pdfs() {
+  const t = useT()
+  const [file, setFile] = useState<(typeof PDFS)[number]>(PDFS[0])
+  return (
+    <main className="pdfs">
+      <div className="chips">
+        {PDFS.map((f, i) => (
+          <button key={f} className={file === f ? 'active' : ''} onClick={() => setFile(f)}>{t.ui.pdfNames[i]}</button>
+        ))}
+        <span className="muted">{t.ui.scanNote}</span>
+      </div>
+      <iframe key={file} src={`${import.meta.env.BASE_URL}books/${file}`} title={t.ui.pdfNames[PDFS.indexOf(file)]} />
     </main>
   )
 }

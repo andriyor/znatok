@@ -63,3 +63,7 @@ aside label { display: block; margin: 4px 0; }
 .try li { margin: 6px 0; }
 
 header select.lang { margin-left: 8px; padding: 4px 6px; font: inherit; border-radius: 6px; border: 1px solid var(--border); background: var(--bg); color: inherit; }
+
+main.pdfs { display: flex; flex-direction: column; gap: 8px; padding: 8px 12px; }
+main.pdfs .chips { display: flex; gap: 6px; align-items: center; }
+main.pdfs iframe { flex: 1; width: 100%; border: 1px solid var(--border); border-radius: 8px; background: #fff; }
