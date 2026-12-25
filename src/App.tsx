@@ -3,10 +3,11 @@ import { Mic, Speaker } from './audio'
 import { Board3D } from './Board3D'
 import { PARTS, PART, isMultiPin, studCount, spanOf } from './data/parts'
 import { COLS, PRESETS, ROWS } from './data/presets'
+import { LESSONS } from './data/lessons'
 import { PDF_OFFSET, SCHEMES, TOTAL_PDF_PAGES, pageImage } from './data/schemes'
 import { Engine, SAMPLE_RATE, pinsOf, type Env, type Levels, type Placed, type Pt } from './sim'
 
-type Tab = 'build' | 'book' | 'parts'
+type Tab = 'build' | 'lessons' | 'book' | 'parts'
 
 export default function App() {
   const [tab, setTab] = useState<Tab>('build')
@@ -22,7 +23,7 @@ export default function App() {
       <header>
         <h1>Знаток <small>320 схем</small></h1>
         <nav>
-          {([['build', 'Конструктор 3D'], ['book', 'Схемы и книга'], ['parts', 'Детали']] as const).map(([t, label]) => (
+          {([['build', 'Конструктор 3D'], ['lessons', 'Уроки'], ['book', 'Схемы и книга'], ['parts', 'Детали']] as const).map(([t, label]) => (
             <button key={t} className={tab === t ? 'active' : ''} onClick={() => setTab(t)}>{label}</button>
           ))}
         </nav>
@@ -32,6 +33,7 @@ export default function App() {
           setParts={(p, edit = true) => { setParts(p); if (edit) setPreset(null) }}
           openPreset={openPreset} openPage={openPage} />
       )}
+      {tab === 'lessons' && <Lessons openPreset={openPreset} />}
       {tab === 'book' && <Book page={bookPage} setPage={setBookPage} openPreset={openPreset} />}
       {tab === 'parts' && <PartsTable />}
     </div>
@@ -239,6 +241,43 @@ function Book({ page, setPage, openPreset }: { page: number; setPage: (p: number
         </div>
         <img src={pageImage(page)} alt={`Страница ${page}`} />
       </div>
+    </main>
+  )
+}
+
+function Lessons({ openPreset }: { openPreset: (n: number) => void }) {
+  const [i, setI] = useState(0)
+  const l = LESSONS[i]
+  return (
+    <main className="book lessons">
+      <aside>
+        <ul className="schemes">
+          {LESSONS.map((x, k) => (
+            <li key={x.n} className={k === i ? 'active' : ''} onClick={() => setI(k)}>{x.title}</li>
+          ))}
+        </ul>
+      </aside>
+      <article className="lesson">
+        <p className="muted">К разделу учебника физики: «{l.section}»</p>
+        <h2>{l.title}</h2>
+        <div className="chips">
+          {l.parts.map((c) => <span key={c} className="code" title={PART[c].name} style={{ background: PART[c].color }}>{c}</span>)}
+        </div>
+        {l.theory.map((t) => <p key={t}>{t}</p>)}
+        {l.formulas && <ul className="formulas">{l.formulas.map((f) => <li key={f}>{f}</li>)}</ul>}
+        {l.history && <p className="history"><b>Историческая справка.</b> {l.history}</p>}
+        <h3>Вопросы</h3>
+        {l.qa.map(([q, a]) => <details key={q}><summary>{q}</summary><p>{a}</p></details>)}
+        <h3>Попробуйте в 3D</h3>
+        <ul className="try">
+          {l.tryIt.map((t) => (
+            <li key={t.task}>
+              {t.preset && <button className="mini" onClick={() => openPreset(t.preset!)}>Схема {t.preset}</button>} {t.task}
+            </li>
+          ))}
+        </ul>
+        <p className="muted">По книге «Знаток. Практические занятия по физике», занятие № {l.n}.</p>
+      </article>
     </main>
   )
 }

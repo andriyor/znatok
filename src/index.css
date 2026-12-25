@@ -52,3 +52,12 @@ aside label { display: block; margin: 4px 0; }
 .parts { overflow: auto; padding: 16px; justify-content: center; }
 .parts table { border-collapse: collapse; background: var(--panel); height: fit-content; }
 .parts th, .parts td { padding: 6px 12px; border-bottom: 1px solid var(--border); text-align: left; }
+
+.lesson { flex: 1; overflow: auto; padding: 16px 28px; max-width: 820px; line-height: 1.55; }
+.lesson h2 { margin: 4px 0 8px; }
+.lesson h3 { margin: 20px 0 6px; }
+.formulas { background: var(--accent-bg); border-radius: 8px; padding: 8px 8px 8px 28px; font-family: ui-monospace, monospace; }
+.history { border-left: 3px solid var(--accent); padding-left: 10px; }
+.lesson details { border: 1px solid var(--border); border-radius: 6px; padding: 6px 10px; margin: 6px 0; }
+.lesson summary { cursor: pointer; font-weight: 600; }
+.try li { margin: 6px 0; }
