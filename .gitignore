@@ -22,3 +22,7 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Scans of the copyrighted manuals: kept locally, not published
+public/books/
+public/pages/
