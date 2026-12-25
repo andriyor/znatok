@@ -50,6 +50,9 @@ function Shell({ setLang }: { setLang: (l: Lang) => void }) {
               onClick={() => setLang(l)}>{l === 'uk' ? 'UA' : 'EN'}</button>
           ))}
         </nav>
+        <a className="github" href="https://github.com/andriyor/znatok" target="_blank" rel="noreferrer" title="GitHub" aria-label="GitHub">
+          <svg width="22" height="22" aria-hidden="true"><use href={`${import.meta.env.BASE_URL}icons.svg#github-icon`} /></svg>
+        </a>
       </header>
       {tab === 'build' && (
         <Builder parts={parts} preset={preset}

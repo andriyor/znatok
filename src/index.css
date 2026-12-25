@@ -67,3 +67,5 @@ header nav.lang { margin-left: auto; }
 main.pdfs { display: flex; flex-direction: column; gap: 8px; padding: 8px 12px; }
 main.pdfs .chips { display: flex; gap: 6px; align-items: center; }
 main.pdfs iframe { flex: 1; width: 100%; border: 1px solid var(--border); border-radius: 8px; background: #fff; }
+header a.github { display: flex; color: var(--muted); }
+header a.github:hover { color: inherit; }
