@@ -96,3 +96,17 @@ export const isMultiPin = (code: number) => !!PART[code].pins
 export const spanOf = (code: number) => (PART[code].kind === 'wire' ? code - 1 : 2)
 
 export const studCount = (code: number) => PART[code].pins?.length ?? spanOf(code) + 1
+
+/** Value printed on the piece, as on the kit's labels. */
+export function valueText(code: number): string {
+  const p = PART[code]
+  const si = (v: number, unit: string) => {
+    const [d, s] = v >= 1e3 ? [1e3, 'k'] : v >= 1 ? [1, ''] : v >= 1e-6 ? [1e-6, 'µ'] : [1e-12, 'p']
+    return `${+(v / d).toPrecision(3)}${s}${unit}`
+  }
+  if (p.kind === 'lamp') return code === 27 ? '6V' : '2.5V'
+  if (p.kind === 'battery') return '3V'
+  if (p.ohms && p.kind !== 'speaker' && p.kind !== 'motor' && p.kind !== 'antenna') return si(p.ohms, 'Ω')
+  if (p.farads && p.kind !== 'piezo') return p.farads < 1e-9 ? si(p.farads, 'F') : `${+(p.farads / 1e-6).toPrecision(2)}µF`
+  return ''
+}
