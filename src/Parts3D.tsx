@@ -299,7 +299,7 @@ export function ChipDetail({ kind, pos }: { kind: Kind; pos: number }) {
   switch (kind) {
     case 'npn': case 'pnp': case 'hfamp':
       return (
-        <group position={[0, 0.1, 0]}>
+        <group position={[0, 0.08, 0]}>
           {[-0.08, 0, 0.08].map((x) => <Leg key={x} x={x} h={0.12} y0={0} />)}
           <mesh position={[0, 0.22, 0]} material={BLACK} castShadow>
             <cylinderGeometry args={[0.15, 0.15, 0.2, 24, 1, false, Math.PI / 2, Math.PI]} />
@@ -309,7 +309,7 @@ export function ChipDetail({ kind, pos }: { kind: Kind; pos: number }) {
       )
     case 'rheostat':
       return (
-        <group position={[0, 0.1, 0]}>
+        <group position={[0, 0.08, 0]}>
           <mesh position={[0, 0.03, 0]} material={METAL}><cylinderGeometry args={[0.26, 0.26, 0.06, 28]} /></mesh>
           <Knob y={0.06} pos={pos} />
         </group>
@@ -318,7 +318,7 @@ export function ChipDetail({ kind, pos }: { kind: Kind; pos: number }) {
       // DIP chip with legs along both long sides
       const legs = kind === 'fm' ? 4 : 7
       return (
-        <group position={[0, 0.1, 0]}>
+        <group position={[0, 0.08, 0]}>
           <mesh position={[0, 0.06, 0]} material={BLACK} castShadow><boxGeometry args={[legs * 0.1 + 0.1, 0.09, 0.36]} /></mesh>
           <mesh position={[-(legs * 0.05) + 0.02, 0.106, 0.11]} rotation={[-Math.PI / 2, 0, 0]} material={DARK}><circleGeometry args={[0.025, 12]} /></mesh>
           {Array.from({ length: legs }, (_, i) => [-1, 1].map((s) => (

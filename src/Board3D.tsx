@@ -8,7 +8,65 @@ import { COLS, ROWS } from './data/presets'
 import { key, pinsOf, pointsOf, transform, type Env, type Levels, type Placed, type Pt } from './sim'
 
 const toWorld = ([x, y]: Pt, h = 0): [number, number, number] => [x - COLS / 2 + 0.5, h, y - ROWS / 2 + 0.5]
-const LAYER_H = 0.14
+const LAYER_H = 0.1 // piece thickness 0.08 + snap clearance
+/** Height of a piece's center at a stacking level (level 1 rests on the board). */
+const levelY = (layer: number) => 0.04 + (layer - 1) * LAYER_H
+
+/** Grid cells a piece's body covers: studs along two-pin parts, the outline of multi-pin parts. */
+function cellsOf(p: Placed): Pt[] {
+  const info = PART[p.code]
+  if (!info.pins) return pointsOf(p)
+  const corners = [...pinsOf(p), ...(info.body ?? []).map((q) => transform(q, p))]
+  const xs = corners.map((c) => c[0]), ys = corners.map((c) => c[1])
+  const h = hull(corners)
+  const inside = ([x, y]: Pt) => info.shape !== 'tri' || h.every((a, i) => {
+    const b = h[(i + 1) % h.length]
+    return (b[0] - a[0]) * (y - a[1]) - (b[1] - a[1]) * (x - a[0]) >= -1e-9
+  })
+  const cells: Pt[] = []
+  for (let x = Math.min(...xs); x <= Math.max(...xs); x++)
+    for (let y = Math.min(...ys); y <= Math.max(...ys); y++) if (inside([x, y])) cells.push([x, y])
+  return cells
+}
+
+/**
+ * Each piece takes the lowest level free on every cell it covers, so stacks stay as low as the manual's ①②③.
+ * Contacts left hanging above a gap get washer spacers, as the kit does with part 1.
+ */
+function stack(parts: Placed[]) {
+  const used = new Map<string, number[]>() // cell → levels taken
+  const layers = parts.map((p) => {
+    const cells = cellsOf(p).map(key)
+    let l = 1
+    while (cells.some((c) => used.get(c)?.includes(l))) l++
+    cells.forEach((c) => used.set(c, [...(used.get(c) ?? []), l]))
+    return l
+  })
+  const spacers: [Pt, number, number][] = []
+  parts.forEach((p, i) => {
+    if (PART[p.code].kind === 'washer') return
+    const contacts = PART[p.code].kind === 'wire'
+      ? pointsOf(p).filter((q) => !p.over?.some((o) => key(o) === key(q)))
+      : pinsOf(p)
+    for (const pt of contacts) {
+      const below = Math.max(0, ...(used.get(key(pt)) ?? []).filter((l) => l < layers[i]))
+      if (below < layers[i] - 1) spacers.push([pt, below, layers[i]])
+    }
+  })
+  return { layers, spacers }
+}
+
+/** Blue washer column filling the gap between two levels under a raised contact. */
+function Spacer({ pt, from, to }: { pt: Pt; from: number; to: number }) {
+  const bottom = from ? levelY(from) + 0.04 : 0, top = levelY(to) - 0.04
+  const [x, , z] = toWorld(pt)
+  return (
+    <mesh position={[x, (bottom + top) / 2, z]} castShadow>
+      <cylinderGeometry args={[0.15, 0.15, top - bottom, 20]} />
+      <meshStandardMaterial color="#2f6fd6" roughness={0.5} />
+    </mesh>
+  )
+}
 
 type Props = {
   parts: Placed[]
@@ -24,16 +82,7 @@ type Props = {
 }
 
 export function Board3D({ parts, levels, env, pending, onPoint, onPart, onHold, onAction }: Props) {
-  // Stack parts that share a stud on top of earlier ones, like snapping them on the real board.
-  const layers = useMemo(() => {
-    const top = new Map<string, number>()
-    return parts.map((p) => {
-      const pts = pointsOf(p).map(key)
-      const layer = 1 + Math.max(0, ...pts.map((k) => top.get(k) ?? 0))
-      pts.forEach((k) => top.set(k, layer))
-      return layer
-    })
-  }, [parts])
+  const { layers, spacers } = useMemo(() => stack(parts), [parts])
 
   return (
     <Canvas camera={{ position: [0, 9, 8], fov: 45 }} shadows>
@@ -43,6 +92,7 @@ export function Board3D({ parts, levels, env, pending, onPoint, onPart, onHold, 
         shadow-mapSize={[2048, 2048]} shadow-camera-left={-7} shadow-camera-right={7} shadow-camera-top={7} shadow-camera-bottom={-7} shadow-bias={-0.0005} />
       <OrbitControls makeDefault maxPolarAngle={Math.PI / 2.1} />
       <Board pending={pending} onPoint={onPoint} />
+      {spacers.map(([pt, from, to]) => <Spacer key={`${key(pt)}-${from}`} pt={pt} from={from} to={to} />)}
       {parts.map((p, i) => (
         PART[p.code].pins
           ? <ChipMesh key={p.id} part={p} layer={layers[i]} onClick={(e) => { e.stopPropagation(); onPart(p.id) }}
@@ -90,7 +140,7 @@ function PartMesh({ part, layer, level, env, onClick, onHold }: {
   const info = PART[part.code]
   const b = part.b!
   const len = Math.max(Math.abs(b[0] - part.a[0]), Math.abs(b[1] - part.a[1]))
-  const y = layer * LAYER_H
+  const y = levelY(layer)
   const [ax, , az] = toWorld(part.a), [bx, , bz] = toWorld(b)
   const angle = Math.atan2(-(bz - az), bx - ax)
   const plusAt = info.kind === 'battery' ? 'b' : info.kind === 'led' || info.kind === 'motor' ? 'a' : null
@@ -126,7 +176,7 @@ function ChipMesh({ part, layer, onClick, onAction }: {
   const body = [...pins, ...(info.body ?? []).map((q) => transform(q, part))]
   const pts = body.map((p) => toWorld(p))
   const cx = pts.reduce((s, p) => s + p[0], 0) / pts.length, cz = pts.reduce((s, p) => s + p[2], 0) / pts.length
-  const y = layer * LAYER_H
+  const y = levelY(layer)
   const geo = useMemo(() => {
     const pts = [...pinsOf(part), ...(info.body ?? []).map((q) => transform(q, part))].map((p) => toWorld(p))
     const xs = pts.map((p) => p[0] - cx), zs = pts.map((p) => p[2] - cz)
@@ -142,7 +192,7 @@ function ChipMesh({ part, layer, onClick, onAction }: {
       const [x0, x1, z0, z1] = [Math.min(...xs) - 0.3, Math.max(...xs) + 0.3, Math.min(...zs) - 0.3, Math.max(...zs) + 0.3]
       shape.moveTo(x0, -z0); shape.lineTo(x1, -z0); shape.lineTo(x1, -z1); shape.lineTo(x0, -z1)
     }
-    const g = new THREE.ExtrudeGeometry(shape, { depth: 0.1, bevelEnabled: false })
+    const g = new THREE.ExtrudeGeometry(shape, { depth: 0.08, bevelEnabled: false })
     g.rotateX(-Math.PI / 2)
     return g
   }, [part.code, part.a, part.rot, part.flip]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -154,13 +204,13 @@ function ChipMesh({ part, layer, onClick, onAction }: {
         <meshStandardMaterial color={info.color} />
       </mesh>
       <ChipDetail kind={info.kind} pos={part.pos ?? 0.5} />
-      <mesh position={[0, info.shape === 'tri' ? 0.106 : 0.211, info.shape === 'tri' ? 0.32 : 0]} rotation={[-Math.PI / 2, 0, 0]}>
+      <mesh position={[0, info.shape === 'tri' ? 0.086 : 0.191, info.shape === 'tri' ? 0.32 : 0]} rotation={[-Math.PI / 2, 0, 0]}>
         <planeGeometry args={[0.6, 0.33]} />
         <meshBasicMaterial map={label} transparent />
       </mesh>
       {pins.map((p, i) => {
         const [x, , z] = toWorld(p)
-        return <Stud key={i} at={[x - cx, 0.13, z - cz]} />
+        return <Stud key={i} at={[x - cx, 0.11, z - cz]} />
       })}
       {info.kind === 'fm' && (['T', 'R'] as const).map((name, i) => {
         const [x, , z] = toWorld(transform(info.body![i], part))
