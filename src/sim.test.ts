@@ -128,3 +128,40 @@ describe('transistors, capacitors and chips', () => {
     expect(ms).toBeLessThan(600)
   })
 })
+
+describe('book 1 figures (999 kit parts)', () => {
+  const on = (id: string, codes: number[]) => PRESETS[id].map((p) => (codes.includes(p.code) ? { ...p, on: true } : p))
+  const lit = (id: string, codes: number[], code: number) => {
+    const ps = on(id, codes), l = settle(ps, {}, 0.1)
+    return ps.filter((p) => p.code === code).some((p) => l.parts[p.id]?.level > 0.1)
+  }
+
+  it('logic gates follow their truth tables', () => {
+    const table = (id: string, out: number) => [[], [15], [14], [15, 14]].map((c) => lit(id, c, out))
+    expect(table('20.1', 18)).toEqual([true, false, true, false]) // NOT of the switch
+    expect(table('20.2', 26)).toEqual([false, true, true, true])
+    expect(table('20.3', 26)).toEqual([false, false, false, true])
+    expect(table('20.4', 26)).toEqual([true, true, true, false])
+    expect(table('20.5', 26)).toEqual([true, false, false, false])
+  })
+
+  it('diode passes current one way only', () => {
+    expect(lit('13.3', [15], 18)).toBe(true)
+    const reversed = on('13.3', [15]).map((p) => (p.code === 57 ? { ...p, a: p.b!, b: p.a } : p))
+    expect(settle(reversed, {}, 0.1).parts[reversed[1].id].level).toBeLessThan(0.01)
+  })
+
+  it('thyristor latches after a touch', () => {
+    const e = new Engine(), ps = on('15.2', [15]), lamp = ps.find((p) => p.code === 27)!.id
+    const env = { magnet: false, light: true, touch: false, spin: false }
+    e.load(ps, env); e.step(1000); expect(e.levels().parts[lamp].level).toBeLessThan(0.01)
+    e.load(ps, { ...env, touch: true }); e.step(1000); e.levels()
+    e.load(ps, env); e.step(1000); expect(e.levels().parts[lamp].level).toBeGreaterThan(0.3)
+  })
+
+  it('galvanometer reads µA and the 7-segment shows L', () => {
+    expect(settle(on('9.5', [15]), {}, 0.1).parts['9.5-1'].current).toBeCloseTo(3 / 16_000, 4)
+    const segs = settle(on('19.2', [15]), {}, 0.1).parts['19.2-0'].segs!.map((x) => x > 0.5)
+    expect(segs).toEqual([false, false, false, true, true, true, false, false]) // D E F
+  })
+})

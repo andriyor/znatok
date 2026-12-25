@@ -3,7 +3,7 @@ import { DICTS, LangContext, initialLang, useT, type Lang } from './i18n'
 import { Mic, Speaker } from './audio'
 import { Board3D } from './Board3D'
 import { PARTS, PART, isMultiPin, studCount, spanOf } from './data/parts'
-import { COLS, PRESETS, ROWS } from './data/presets'
+import { COLS, PRESETS, ROWS, isFigure, type PresetId } from './data/presets'
 import { LESSONS } from './data/lessons'
 import { PDF_OFFSET, SCHEMES, TOTAL_PDF_PAGES, pageImage } from './data/schemes'
 import { Engine, SAMPLE_RATE, pinsOf, type Env, type Levels, type Placed, type Pt } from './sim'
@@ -28,10 +28,10 @@ function Shell({ setLang }: { setLang: (l: Lang) => void }) {
   const t = useT()
   const [tab, setTab] = useState<Tab>('build')
   const [parts, setParts] = useState<Placed[]>(PRESETS[1])
-  const [preset, setPreset] = useState<number | null>(1)
+  const [preset, setPreset] = useState<string | null>('1')
   const [bookPage, setBookPage] = useState(PDF_OFFSET + 1)
 
-  const openPreset = (n: number) => { setParts(PRESETS[n]); setPreset(n); setTab('build') }
+  const openPreset = (id: PresetId) => { setParts(PRESETS[id]); setPreset(String(id)); setTab('build') }
   const openPage = (pdfPage: number) => { setBookPage(pdfPage); setTab('book') }
 
   return (
@@ -89,8 +89,8 @@ function useEngine(parts: Placed[], env: Env, sound: boolean, mic: Mic | null) {
 }
 
 function Builder({ parts, preset, setParts, openPreset, openPage }: {
-  parts: Placed[]; preset: number | null
-  setParts: (p: Placed[], edit?: boolean) => void; openPreset: (n: number) => void; openPage: (p: number) => void
+  parts: Placed[]; preset: string | null
+  setParts: (p: Placed[], edit?: boolean) => void; openPreset: (id: PresetId) => void; openPage: (p: number) => void
 }) {
   const t = useT()
   const [env, setEnv] = useState<Env>(ENV0)
@@ -140,7 +140,8 @@ function Builder({ parts, preset, setParts, openPreset, openPage }: {
     if (PART[p.code].kind === 'switch') update(id, { on: !p.on })
   }
 
-  const scheme = preset ? SCHEMES.find((s) => s.n === preset) : null
+  const scheme = preset ? SCHEMES.find((s) => String(s.n) === preset) : null
+  const figure = preset && isFigure(preset) ? preset : null
   const adjustable = parts.filter((p) => ['rheostat', 'varcap'].includes(PART[p.code].kind))
   const kinds = new Set(parts.map((p) => PART[p.code].kind))
   const placingChip = mode.type === 'place' && isMultiPin(mode.code)
@@ -151,11 +152,19 @@ function Builder({ parts, preset, setParts, openPreset, openPage }: {
         <section>
           <h3>{t.ui.fromBook}</h3>
           <div className="chips">
-            {Object.keys(PRESETS).map(Number).map((n) => (
-              <button key={n} className={preset === n ? 'active' : ''} title={t.title(n)}
-                onClick={() => { openPreset(n); setPending(null) }}>{n}</button>
+            {Object.keys(PRESETS).filter((id) => !isFigure(id)).map((id) => (
+              <button key={id} className={preset === id ? 'active' : ''} title={t.title(Number(id))}
+                onClick={() => { openPreset(id); setPending(null) }}>{id}</button>
             ))}
           </div>
+          <h3>{t.ui.figures}</h3>
+          <div className="chips">
+            {Object.keys(PRESETS).filter(isFigure).map((id) => (
+              <button key={id} className={preset === id ? 'active' : ''} title={t.figures[id]}
+                onClick={() => { openPreset(id); setPending(null) }}>{id}</button>
+            ))}
+          </div>
+          {figure && <p className="muted"><b>{t.ui.figure(figure)}. {t.figures[figure]}</b></p>}
           {scheme && (
             <p className="muted">
               <b>{scheme.n}. {t.title(scheme.n)}</b><br />
@@ -232,7 +241,7 @@ function Builder({ parts, preset, setParts, openPreset, openPage }: {
   )
 }
 
-function Book({ page, setPage, openPreset }: { page: number; setPage: (p: number) => void; openPreset: (n: number) => void }) {
+function Book({ page, setPage, openPreset }: { page: number; setPage: (p: number) => void; openPreset: (id: PresetId) => void }) {
   const t = useT()
   const [q, setQ] = useState('')
   const list = SCHEMES.filter((s) => `${s.n} ${t.title(s.n)}`.toLowerCase().includes(q.toLowerCase()))
@@ -266,7 +275,7 @@ function Book({ page, setPage, openPreset }: { page: number; setPage: (p: number
   )
 }
 
-function Lessons({ openPreset }: { openPreset: (n: number) => void }) {
+function Lessons({ openPreset }: { openPreset: (id: PresetId) => void }) {
   const t = useT()
   const [i, setI] = useState(0)
   const { n, parts, presets } = LESSONS[i]
@@ -295,7 +304,11 @@ function Lessons({ openPreset }: { openPreset: (n: number) => void }) {
         <ul className="try">
           {l.tasks.map((task, k) => (
             <li key={task}>
-              {presets[k] && <button className="mini" onClick={() => openPreset(presets[k]!)}>{t.ui.scheme(presets[k]!)}</button>} {task}
+              {presets[k] !== null && presets[k] !== undefined && (
+                <button className="mini" onClick={() => openPreset(presets[k]!)}>
+                  {typeof presets[k] === 'string' ? t.ui.figure(presets[k] as string) : t.ui.scheme(presets[k] as number)}
+                </button>
+              )} {task}
             </li>
           ))}
         </ul>

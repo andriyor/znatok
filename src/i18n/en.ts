@@ -46,6 +46,8 @@ export const en = {
     questions: 'Questions',
     tryIt: 'Try it in 3D',
     scheme: (n: number) => `Circuit ${n}`,
+    figure: (id: string) => `Fig. ${id}`,
+    figures: 'Figures from book 1 (999 kit)',
     lessonSource: (n: number) => `Based on the book «Znatok. Practical physics lessons», lesson ${n}.`,
     code: 'Code',
     name: 'Name',
@@ -62,6 +64,7 @@ export const en = {
     42: 'Electrolytic capacitor 10 µF', 43: 'Electrolytic capacitor 100 µF', 44: 'Electrolytic capacitor 470 µF',
     50: 'RF amplifier', 51: 'PNP transistor', 52: 'NPN transistor', 53: 'Rheostat (variable resistor) 50 kΩ',
     54: 'Variable capacitor', 55: 'FM radio IC',
+    56: 'Galvanometer', 57: 'Diode', 58: 'Seven-segment display', 59: 'Thyristor',
   } as Record<number, string>,
 
   schemes: `
@@ -386,7 +389,130 @@ export const en = {
 320|FM radio with volume control
 `,
 
+  figures: {
+    '8.2': 'Getting current from a coil and a magnet',
+    '8.3': 'Experiments with an electromagnet',
+    '9.5': 'How the galvanometer works',
+    '9.6': 'Ammeter 0–3 mA measuring an LED current',
+    '9.7': 'Voltmeter 0–3 V measuring the voltage across an LED',
+    '13.3': 'Checking that a diode conducts',
+    '13.4': 'A diode protects the motor',
+    '15.2': 'Switching a lamp on with a thyristor',
+    '19.2': 'How the seven-segment display works',
+    '19.3': 'Controlling the display with light',
+    '20.1': 'NOT gate',
+    '20.2': 'OR gate',
+    '20.3': 'AND gate',
+    '20.4': 'NAND gate',
+    '20.5': 'NOR gate',
+  } as Record<string, string>,
+
   lessons: {
+    8: {
+      title: 'Inductor coil', section: 'Electromagnetic phenomena',
+      theory: [
+        'A coil is a thin insulated wire wound tightly on a former. An iron core inside increases its inductance.',
+        'Current turns the coil into an electromagnet with a north and a south pole, like a permanent magnet. Reverse the current and the poles swap.',
+        'The field of an electromagnet grows with the current, the number of turns, how tightly they are wound, and with the shape and material of the core.',
+        'The reverse also works: a magnet moving past a coil induces a current pulse in it. This is electromagnetic induction — bicycle dynamos and shake-to-charge torches work this way. A magnet that just lies still induces nothing.',
+      ],
+      qa: [
+        ['Why does the needle twitch only while the magnet moves?', 'Induction needs a changing magnetic field. A resting magnet gives a constant field and no current.'],
+        ['Why does pressing button 14 make the electromagnet stronger?', 'It shorts the lamp, so the current in the coil grows several times — and so does its field. Do not hold it for long: the batteries drain fast.'],
+      ],
+      history: 'Oersted saw a current deflect a compass needle in 1820. Michael Faraday spent ten years on the reverse effect and on 17 October 1831 obtained a current from a moving magnet. In 1827 Joseph Henry insulated the wire instead of the core, wound it in many tight layers and built a magnet that lifted 936 kg.',
+      tasks: [
+        'Tick and untick "Magnet near the reed switch": each move of the magnet sends a pulse through the coil and the galvanometer needle jumps — one way in, the other way out.',
+        'Switch on: the 6 V lamp lights and the coil becomes an electromagnet. Hold button 14 — the lamp goes out and the coil current rises several times.',
+      ],
+    },
+    9: {
+      title: 'Electrical measuring instruments', section: 'Electromagnetic phenomena',
+      theory: [
+        'A galvanometer is a very sensitive meter for small currents. A coil on an axle sits between the poles of a magnet; current through the coil makes it a magnet, it turns against a spring and moves the needle. More current — bigger deflection.',
+        'Galvanometer 56 has full scale 300 µA and a coil resistance of 900 Ω. Its scale has 10 divisions, so one division is 30 µA. On alternating current it shows the average, i.e. about zero.',
+        'An ammeter is a galvanometer with a shunt resistor in parallel. It is connected in series with the part it measures, and ideally has zero resistance. Shunt for an n-times wider range: Rsh = Rg/(n − 1). With 100 Ω the range becomes 0–3 mA.',
+        'A voltmeter is a galvanometer with a resistor in series. It is connected in parallel with the part, and ideally has infinite resistance. With 10 kΩ: 300 µA × 10 kΩ = 3 V full scale.',
+      ],
+      formulas: ['Ammeter shunt: Rsh = Rg / (n − 1)', 'Voltmeter range: U = Ig·(Rg + Radd)', 'Reading = division value × divisions'],
+      qa: [
+        ['What is the division value of a meter?', 'The range divided by the number of divisions: 300 µA / 10 = 30 µA. With a shunt the range and the division value change.'],
+        ['Why are pointer meters still made when digital ones exist?', 'They are simple, reliable and cheap, and a glance at a needle is often faster to read than jumping digits — think of a car or a cockpit.'],
+        ['What do the galvanometer and the electric motor have in common?', 'Both are a coil with current turning in the field of a permanent magnet. In the meter a spring stops it.'],
+      ],
+      tasks: [
+        'Read the current through 5.1 kΩ + 10 kΩ and compare with Ohm\'s law. Hold the button: 5.1 kΩ is shorted and the needle goes further.',
+        'The 100 Ω shunt turns the galvanometer into a 0–3 mA ammeter. Multiply the reading by 10.',
+        'Voltmeter: set the rheostat slider to the left (0) — the LED lights and the needle shows its voltage drop; at 1 the needle moves a little but the LED is dark.',
+      ],
+    },
+    13: {
+      title: 'Diode', section: 'Current in different media. Semiconductor devices',
+      theory: [
+        'A diode is a semiconductor device with two terminals, the anode (+) and the cathode (−). It is built around one p-n junction.',
+        'With + on the anode the diode is open and conducts (forward bias). Reversed, it is closed: the reverse current is only microamps and can be ignored.',
+        'A silicon diode starts to conduct at about 0.6 V; above that the current rises steeply.',
+        'Diodes rectify alternating current. One diode passes only half of each wave; a bridge of four diodes passes both halves in the same direction. Every mains adapter has such a bridge, plus a smoothing filter.',
+      ],
+      qa: [
+        ['What do a diode and a football have in common?', 'The ball\'s valve lets air through in one direction only; a diode lets current through in one direction only.'],
+        ['How can a diode protect a device?', 'In series with it, the diode stops current if the battery is connected the wrong way round — the motor simply does not start instead of spinning backwards.'],
+      ],
+      tasks: [
+        'The diode is forward-biased and the lamp lights. Remove the diode and place it reversed — the lamp stays dark.',
+        'The motor turns only one way: with the battery reversed the diode blocks the current.',
+        'Build fig. 9.7 with diode 57 instead of LED 26 and measure its forward voltage.',
+      ],
+    },
+    15: {
+      title: 'Thyristor', section: 'Current in different media. Semiconductor devices',
+      theory: [
+        'A thyristor switches and controls large currents: light-and-music units, dimmers, thermostats, welders, big motors. It has three terminals: anode A, cathode K and gate G, and three p-n junctions.',
+        'Unlike a diode, a thyristor does not conduct just because the anode is positive. It needs a positive pulse on the gate.',
+        'Once on, it stays on even after the gate signal disappears; another pulse changes nothing. To switch it off, the anode voltage has to be removed.',
+        'The gate current is tiny — about ten times less than a transistor\'s base current — and the thyristor itself wastes little power. About 30% of the world\'s electricity passes through thyristors.',
+      ],
+      qa: [
+        ['How do you switch the lamp off in fig. 15.2?', 'Open switch 15: the anode current stops and the thyristor turns off.'],
+        ['Why is the latching useful?', 'A short touch or pulse is enough to keep a large load running, with no current needed afterwards.'],
+      ],
+      history: 'Nick Holonyak and colleagues at Bell Telephone Laboratories made the first thyristor in 1956; production thyristors came out in 1957. Holonyak was honoured for this and for his work on LEDs.',
+      tasks: [
+        'Switch on: the lamp is dark. Tick "Finger on the touch plate" — less than 1 mA through the gate switches on a lamp drawing over 150 mA. Untick it: the lamp stays on. Open the switch to turn it off.',
+      ],
+    },
+    19: {
+      title: 'Seven-segment LED display', section: 'Digital electronics',
+      theory: [
+        'A seven-segment display shows the digits 0–9 and some letters in clocks, meters and household appliances.',
+        'It has seven segments A–G and a decimal point DP, each with its own LED — eight LEDs in all. In display 58 all anodes are joined to "+" (common anode); a segment lights when its pin is connected to minus.',
+        'Like any LEDs, the segments need current-limiting resistors; in display 58 they are built into the case.',
+        'Displays with common cathodes also exist, as well as multi-digit ones with built-in drivers, sixteen-segment and dot-matrix displays for letters.',
+      ],
+      qa: [
+        ['Which segments make the letter L?', 'D, E and F.'],
+        ['Why use LED displays when LCDs use less power?', 'They are more robust, work in a wider temperature range and are much more contrasty; one digit is also simpler and cheaper on an LED display.'],
+      ],
+      tasks: [
+        'Switch on: segments D, E and F light and show "L". Rewire segments to show digits 0–9.',
+        'In light the transistor connects A, D, E and F to minus and the display shows "0". Untick "Light" — it shows "1".',
+      ],
+    },
+    20: {
+      title: 'Logic gates', section: 'Digital electronics',
+      theory: [
+        'Analog circuits work with voltages and currents of any level. Digital circuits work only with logic levels: "0" — no voltage or current, "1" — a voltage or current of a certain size.',
+        'Every digital chip, up to a processor with millions of elements, is built from simple gates: NOT, OR, AND. A truth table says what the output is for every combination of inputs.',
+        'In these experiments the inputs X are button 14 and switch 15 (closed = 1), and the output Y is an LED or a lamp (lit = 1).',
+        'NOT inverts the input. OR gives 1 if any input is 1 (contacts in parallel). AND gives 1 only if all inputs are 1 (contacts in series). NAND and NOR are AND and OR followed by NOT.',
+      ],
+      formulas: ['NOT: Y = not X', 'OR: Y = X1 or X2', 'AND: Y = X1 and X2', 'NAND = not (X1 and X2), NOR = not (X1 or X2)'],
+      qa: [
+        ['How does the transistor make a NOT gate?', 'With the switch open, base current through 1 kΩ opens the transistor and the lamp lights. Closing the switch shorts the base to the emitter: the transistor closes and the lamp goes out.'],
+        ['How do NAND and NOR work without a transistor here?', 'The contacts are connected across the LED: when they close they short it out and it goes dark.'],
+      ],
+      tasks: ['NOT: switch off — the lamp is lit; switch on — it goes out.', 'OR: the switch or the button lights the LED.', 'AND: only the switch and the button together.', 'NAND: dark only when both are closed.', 'NOR: lit only when both are open.'],
+    },
     1: {
       title: 'Batteries and rechargeable cells', section: 'Electrical phenomena. Direct current',
       theory: [

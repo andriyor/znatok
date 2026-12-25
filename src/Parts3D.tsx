@@ -195,6 +195,27 @@ export function Detail({ kind, part, level, env, len }: { kind: Kind; part: Plac
           {level > 0.02 && <pointLight position={[0, 0.25, 0]} color={info.ledColor} intensity={level * 2} distance={2} />}
         </group>
       )
+    case 'diode':
+      return (
+        <group>
+          <Leg x={-ends} h={0.1} /><Leg x={ends} h={0.1} />
+          <Lead x0={-ends} x1={ends} y={0.14} />
+          <mesh position={[0, 0.14, 0]} rotation={[0, 0, Math.PI / 2]} material={BLACK}><cylinderGeometry args={[0.07, 0.07, 0.36, 16]} /></mesh>
+          <mesh position={[0.13, 0.14, 0]} rotation={[0, 0, Math.PI / 2]} material={METAL}><cylinderGeometry args={[0.072, 0.072, 0.05, 16]} /></mesh>
+        </group>
+      )
+    case 'meter':
+      // Dial facing up, needle swings with the current (full scale 300 µA).
+      return (
+        <group position={[0, 0.06, 0]}>
+          <mesh position={[0, 0.06, 0]} castShadow><boxGeometry args={[0.9, 0.12, 0.5]} /><meshStandardMaterial color="#ececec" /></mesh>
+          <mesh position={[0, 0.121, 0.05]} rotation={[-Math.PI / 2, 0, 0]}><circleGeometry args={[0.36, 32, Math.PI * 0.2, Math.PI * 0.6]} /><meshBasicMaterial color="#fffdf2" /></mesh>
+          <group position={[0, 0.125, 0.2]} rotation={[0, Math.PI * 0.3 * (1 - 2 * Math.max(-0.1, level)), 0]}>
+            <mesh position={[0, 0, -0.16]} material={BLACK}><boxGeometry args={[0.012, 0.004, 0.32]} /></mesh>
+          </group>
+          <mesh position={[0, 0.123, -0.17]} material={GLASS}><boxGeometry args={[0.86, 0.004, 0.14]} /></mesh>
+        </group>
+      )
     case 'motor':
       return (
         <group position={[0, 0.04, 0]}>
@@ -297,7 +318,7 @@ export const Knob = ({ y, pos }: { y: number; pos: number }) => (
 /** Package on top of a multi-pin part: a chip, a transistor or a knob. */
 export function ChipDetail({ kind, pos }: { kind: Kind; pos: number }) {
   switch (kind) {
-    case 'npn': case 'pnp': case 'hfamp':
+    case 'npn': case 'pnp': case 'hfamp': case 'scr':
       return (
         <group position={[0, 0.08, 0]}>
           {[-0.08, 0, 0.08].map((x) => <Leg key={x} x={x} h={0.12} y0={0} />)}
@@ -314,6 +335,7 @@ export function ChipDetail({ kind, pos }: { kind: Kind; pos: number }) {
           <Knob y={0.06} pos={pos} />
         </group>
       )
+    case 'seg7': return null // drawn by the board, which knows the segment levels
     default: {
       // DIP chip with legs along both long sides
       const legs = kind === 'fm' ? 4 : 7

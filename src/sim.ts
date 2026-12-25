@@ -3,7 +3,7 @@ import * as S from './sounds'
 
 export type Pt = [number, number]
 /**
- * Two-pin parts go from a to b (battery a=−, b=+; LED a=anode; motor a=+).
+ * Two-pin parts go from a to b (battery a=−, b=+; LED/diode a=anode; motor and galvanometer a=+).
  * Multi-pin parts sit with their footprint's (0,0) at a, flipped (mirror x) and then rotated rot×90°.
  */
 export type Placed = {
@@ -14,7 +14,7 @@ export type Placed = {
   over?: Pt[] // studs a raised wire passes over without touching (manual's level marks leave a gap)
 }
 export type Env = { magnet: boolean; light: boolean; touch: boolean; spin: boolean }
-export type PartState = { current: number; level: number }
+export type PartState = { current: number; level: number; segs?: number[] }
 export type Levels = { parts: Record<string, PartState>; short: boolean }
 
 export const SAMPLE_RATE = 20_000
@@ -113,14 +113,19 @@ type El = {
   i?(v: Float64Array): number
   /** Contribution to the speaker output. */
   sound?(v: Float64Array): number
+  /** Per-segment currents (7-segment display). */
+  segs?(v: Float64Array): number[]
 }
 
-type Acc = { abs: number; sum: number; sq: number; n: number }
+type Acc = { abs: number; sum: number; sq: number; n: number; segs?: number[] }
 
 export class Engine {
   t = 0
   env: Env = { magnet: false, light: true, touch: false, spin: false }
   clapAt = -Infinity
+  /** Time and direction of the last magnet move (induces a pulse in the coil). */
+  private magnetAt = -Infinity
+  private magnetDir = 0
   /** Live microphone sample source, -1..1. */
   micInput: (() => number) | null = null
 
@@ -134,6 +139,7 @@ export class Engine {
   private parts: Placed[] = []
 
   load(parts: Placed[], env: Env) {
+    if (env.magnet !== this.env.magnet) { this.magnetAt = this.t; this.magnetDir = env.magnet ? 1 : -1 }
     this.parts = parts
     this.env = env
     const ids = new Set(parts.map((p) => p.id))
@@ -213,6 +219,7 @@ export class Engine {
         let a = this.acc.get(e.id)
         if (!a) this.acc.set(e.id, (a = { abs: 0, sum: 0, sq: 0, n: 0 }))
         a.abs += Math.abs(i); a.sum += i; a.sq += i * i; a.n++
+        if (e.segs) { const g = e.segs(v); a.segs ??= g.map(() => 0); g.forEach((x, k) => (a.segs![k] += x)) }
       }
       let out = 0
       for (const e of sound) out += e.sound!(v)
@@ -247,8 +254,10 @@ export class Engine {
         case 'motor': level = Math.abs(avg) < 0.05 ? 0 : Math.max(-1, Math.min(1, avg / 0.4)); break
         case 'speaker': level = clamp(Math.sqrt(Math.max(0, a.sq / a.n - avg * avg)) / 0.08); break
         case 'battery': if (abs > 2) short = true; break
+        case 'meter': level = Math.max(-1, Math.min(1, avg / 300e-6)); break
+        case 'diode': case 'scr': level = clamp(abs / 0.02); break
       }
-      parts[p.id] = { current: abs, level }
+      parts[p.id] = { current: abs, level, ...(a.segs && { segs: a.segs.map((x) => clamp(x / a.n / 0.004)) }) }
     }
     this.acc.clear()
     return { parts, short }
@@ -281,22 +290,25 @@ export class Engine {
       case 'battery': return two(() => 2, () => 3)
       case 'lamp': case 'resistor': return two(() => 1 / part.ohms!)
       case 'motor': return two(() => 1 / part.ohms!, () => (env.spin ? -1.2 : 0)) // spun by hand/air it generates
-      case 'photo': return two(() => 1 / (env.light ? 1_000 : 100_000))
+      case 'photo': return two(() => 1 / (env.light ? 1_000 : 1_000_000))
       case 'touch': return env.touch ? two(() => 1 / 200_000) : null
       case 'speaker': return two(() => 1 / part.ohms!, undefined, { sound: (v) => 2.5 * (v[a] - v[b]) / part.ohms! })
       case 'mic': return two(() => 1 / part.ohms!, () => -0.05 * (this.clap() * S.noise() + (this.micInput?.() ?? 0)))
       case 'antenna': {
         // Picks up the station the variable capacitor is tuned to.
         return two(() => 1 / part.ohms!, () => {
-          if (tuning === null) return 0
+          const dt = this.t - this.magnetAt
+          const induced = dt >= 0 && dt < 0.4 ? this.magnetDir * 0.25 * Math.exp(-dt / 0.06) : 0 // magnet moved past the coil
+          if (tuning === null) return induced
           const k = S.STATIONS.reduce((best, s, i) => (Math.abs(s - tuning) < Math.abs(S.STATIONS[best] - tuning) ? i : best), 0)
           const gain = Math.exp(-(((tuning - S.STATIONS[k]) / 0.06) ** 2))
           return 0.01 * (gain * S.station(k, this.t) + (1 - gain) * 0.08 * S.noise())
         })
       }
-      case 'led': {
+      case 'meter': return two(() => 1 / part.ohms!)
+      case 'led': case 'diode': {
         const st = this.persist(id, { on: false })
-        const G = 1 / 30, VF = 1.8
+        const [G, VF] = part.kind === 'led' ? [1 / 30, 1.8] : [1 / 2, 0.6]
         return {
           ...base,
           stamp: (m) => { if (st.on) m.norton(a, b, G, -VF) },
@@ -342,6 +354,8 @@ export class Engine {
       case 'music': case 'alarm': case 'space': return this.soundChip(p, n, degree)
       case 'amp': return this.amp(base, n)
       case 'fm': return this.fm(p, n)
+      case 'seg7': return this.seg7(base, n)
+      case 'scr': return this.scr(base, n[0], n[1], n[2])
       default: return null // wires, washers, switches and reeds only merge studs
     }
   }
@@ -376,6 +390,54 @@ export class Engine {
         const ib = GBE * (v[x] - v[y] - VBE)
         return st.s === 'act' ? beta * ib : GCE * (v[c1] - v[c2] - VCE)
       },
+    }
+  }
+
+  /** 7-segment display: a red LED with its 330 Ω resistor from + to each segment pin (A B C D E F G DP). */
+  private seg7(base: Pick<El, 'id' | 'kind'>, n: number[]): El {
+    const [A, P, B, F, G, E, C, D, DP] = n
+    const segs = [A, B, C, D, E, F, G, DP]
+    const st = this.persist(base.id, { on: segs.map(() => false) })
+    const g = 1 / 330, VF = 1.8
+    const cur = (v: Float64Array) => segs.map((k, i) => (st.on[i] ? g * (v[P] - v[k] - VF) : 0))
+    return {
+      ...base,
+      stamp: (m) => segs.forEach((k, i) => { if (st.on[i]) m.norton(P, k, g, -VF) }),
+      update: (v) => {
+        let changed = false
+        segs.forEach((k, i) => {
+          const next = st.on[i] ? g * (v[P] - v[k] - VF) > 0 : v[P] - v[k] > VF
+          if (next !== st.on[i]) { st.on[i] = next; changed = true }
+        })
+        return changed
+      },
+      i: (v) => cur(v).reduce((a, b) => a + b, 0),
+      segs: cur,
+    }
+  }
+
+  /** Thyristor: gate–cathode is a diode; a small gate current latches A–K on until the anode current drops. */
+  private scr(base: Pick<El, 'id' | 'kind'>, Gt: number, A: number, K: number): El {
+    const st = this.persist(base.id, { gate: false, on: false })
+    const GG = 1 / 1000, VG = 0.6, GON = 1 / 2, VON = 0.8, IGT = 10e-6, IHOLD = 2e-3
+    const ig = (v: Float64Array) => (st.gate ? GG * (v[Gt] - v[K] - VG) : 0)
+    const ia = (v: Float64Array) => (st.on ? GON * (v[A] - v[K] - VON) : 0)
+    return {
+      ...base,
+      stamp: (m) => { if (st.gate) m.norton(Gt, K, GG, -VG); if (st.on) m.norton(A, K, GON, -VON) },
+      update: (v) => {
+        const gate = st.gate ? ig(v) > 0 : v[Gt] - v[K] > VG
+        // Latching is decided per accepted step (commit); here only drop out if the solution has no anode current.
+        const on = st.on && ia(v) > 0
+        if (gate === st.gate && on === st.on) return false
+        st.gate = gate; st.on = on
+        return true
+      },
+      commit: (v) => {
+        if (!st.on && ig(v) > IGT && v[A] - v[K] > VON) st.on = true
+        else if (st.on && ia(v) < IHOLD) st.on = false
+      },
+      i: ia,
     }
   }
 

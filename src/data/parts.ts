@@ -4,6 +4,7 @@ export type Kind =
   | 'washer' | 'wire' | 'battery' | 'lamp' | 'led' | 'motor' | 'switch' | 'button' | 'reed'
   | 'resistor' | 'photo' | 'touch' | 'cap' | 'varcap' | 'piezo' | 'speaker' | 'mic' | 'antenna'
   | 'npn' | 'pnp' | 'rheostat' | 'music' | 'alarm' | 'space' | 'amp' | 'fm' | 'hfamp'
+  | 'meter' | 'diode' | 'seg7' | 'scr'
 
 export type Pin = { name: string; at: [number, number] }
 
@@ -56,7 +57,7 @@ export const PARTS: Part[] = [
     shape: 'rect', pins: [pin('+', 0, 0), pin('OUT', 2, 0), pin('IN1', 0, 1), pin('−', 1, 1), pin('IN2', 2, 1)],
   }),
   p(24, 'motor', PINK, { ohms: 5 }),
-  p(25, 'antenna', PINK, { ohms: 2 }),
+  p(25, 'antenna', PINK, { ohms: 4 }), // the antenna coil; also the coil of book 1's lesson 8
   p(26, 'led', GREEN, { ledColor: '#2aff5a' }),
   p(27, 'lamp', PINK, { ohms: 30 }),
   p(28, 'mic', PINK, { ohms: 2000 }),
@@ -85,6 +86,14 @@ export const PARTS: Part[] = [
   p(55, 'fm', BLUE, {
     shape: 'rect', pins: [pin('+', 1, 0), pin('OUT', 1, 1), pin('−', 1, 2)], body: [[0, 0], [0, 2]],
   }),
+  // Parts from the 999-circuit kit (book 1 parts list, p. 9).
+  p(56, 'meter', PINK, { ohms: 900 }), // galvanometer, 300 µA full scale
+  p(57, 'diode', YELLOW),
+  p(58, 'seg7', PINK, { // common anode, 330 Ω resistors built in
+    shape: 'rect', pins: [pin('A', 0, 0), pin('+', 1, 0), pin('B', 2, 0), pin('F', 0, 1), pin('G', 2, 1),
+      pin('E', 0, 2), pin('C', 2, 2), pin('D', 0, 3), pin('DP', 2, 3)],
+  }),
+  p(59, 'scr', BLUE, { shape: 'tri', pins: [pin('G', 0, 1), pin('A', 1, 0), pin('K', 1, 2)] }),
 ]
 
 export const PART = Object.fromEntries(PARTS.map((x) => [x.code, x])) as Record<number, Part>
@@ -105,7 +114,7 @@ export function valueText(code: number): string {
   }
   if (p.kind === 'lamp') return code === 27 ? '6V' : '2.5V'
   if (p.kind === 'battery') return '3V'
-  if (p.ohms && p.kind !== 'speaker' && p.kind !== 'motor' && p.kind !== 'antenna') return si(p.ohms, 'Ω')
+  if (p.ohms && p.kind !== 'speaker' && p.kind !== 'motor' && p.kind !== 'antenna' && p.kind !== 'meter') return si(p.ohms, 'Ω')
   if (p.farads && p.kind !== 'piezo') return p.farads < 1e-9 ? si(p.farads, 'F') : `${+(p.farads / 1e-6).toPrecision(2)}µF`
   return ''
 }

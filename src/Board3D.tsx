@@ -95,7 +95,7 @@ export function Board3D({ parts, levels, env, pending, onPoint, onPart, onHold, 
       {spacers.map(([pt, from, to]) => <Spacer key={`${key(pt)}-${from}`} pt={pt} from={from} to={to} />)}
       {parts.map((p, i) => (
         PART[p.code].pins
-          ? <ChipMesh key={p.id} part={p} layer={layers[i]} onClick={(e) => { e.stopPropagation(); onPart(p.id) }}
+          ? <ChipMesh key={p.id} part={p} layer={layers[i]} segs={levels.parts[p.id]?.segs} onClick={(e) => { e.stopPropagation(); onPart(p.id) }}
             onAction={(name) => onAction(p.id, name)} />
           : <PartMesh key={p.id} part={p} layer={layers[i]} level={levels.parts[p.id]?.level ?? 0} env={env}
             onClick={(e) => { e.stopPropagation(); onPart(p.id) }}
@@ -167,9 +167,15 @@ function PartMesh({ part, layer, level, env, onClick, onHold }: {
   )
 }
 
+/** 7-segment display: segment ends in footprint units (A B C D E F G DP), in the middle column between the pins. */
+const SEGMENTS: [Pt, Pt][] = [
+  [[0.75, 0.9], [1.25, 0.9]], [[1.3, 0.95], [1.3, 1.45]], [[1.3, 1.55], [1.3, 2.05]], [[0.75, 2.1], [1.25, 2.1]],
+  [[0.7, 1.55], [0.7, 2.05]], [[0.7, 0.95], [0.7, 1.45]], [[0.75, 1.5], [1.25, 1.5]], [[1.45, 2.15], [1.45, 2.15]],
+]
+
 /** Multi-pin parts: a flat body (rectangle or triangle) around the pins, studs at the pins. */
-function ChipMesh({ part, layer, onClick, onAction }: {
-  part: Placed; layer: number; onClick: (e: ThreeEvent<MouseEvent>) => void; onAction: (name: string) => void
+function ChipMesh({ part, layer, segs, onClick, onAction }: {
+  part: Placed; layer: number; segs?: number[]; onClick: (e: ThreeEvent<MouseEvent>) => void; onAction: (name: string) => void
 }) {
   const info = PART[part.code]
   const pins = pinsOf(part)
@@ -197,6 +203,9 @@ function ChipMesh({ part, layer, onClick, onAction }: {
     return g
   }, [part.code, part.a, part.rot, part.flip]) // eslint-disable-line react-hooks/exhaustive-deps
   const label = useLabel(part.code, 0.5, null, '')
+  const [lx, , lz] = toWorld(transform([1, 2.8], part)) // 7-segment: below the digit
+  const labelAt: [number, number, number] = info.kind === 'seg7' ? [lx - cx, 0.086, lz - cz]
+    : [0, info.shape === 'tri' ? 0.086 : 0.191, info.shape === 'tri' ? 0.32 : 0]
 
   return (
     <group position={[cx, y - 0.04, cz]} onClick={onClick}>
@@ -204,13 +213,23 @@ function ChipMesh({ part, layer, onClick, onAction }: {
         <meshStandardMaterial color={info.color} />
       </mesh>
       <ChipDetail kind={info.kind} pos={part.pos ?? 0.5} />
-      <mesh position={[0, info.shape === 'tri' ? 0.086 : 0.191, info.shape === 'tri' ? 0.32 : 0]} rotation={[-Math.PI / 2, 0, 0]}>
+      <mesh position={labelAt} rotation={[-Math.PI / 2, 0, 0]}>
         <planeGeometry args={[0.6, 0.33]} />
         <meshBasicMaterial map={label} transparent />
       </mesh>
       {pins.map((p, i) => {
         const [x, , z] = toWorld(p)
         return <Stud key={i} at={[x - cx, 0.11, z - cz]} />
+      })}
+      {info.kind === 'seg7' && SEGMENTS.map(([p, q], i) => {
+        const [x0, , z0] = toWorld(transform(p, part)), [x1, , z1] = toWorld(transform(q, part))
+        const lit = segs?.[i] ?? 0
+        return (
+          <mesh key={i} position={[(x0 + x1) / 2 - cx, 0.1, (z0 + z1) / 2 - cz]} rotation={[0, -Math.atan2(z1 - z0, x1 - x0), 0]}>
+            <boxGeometry args={[Math.hypot(x1 - x0, z1 - z0) || 0.08, 0.03, 0.08]} />
+            <meshStandardMaterial color={lit > 0.05 ? '#ff3030' : '#4a1515'} emissive="#ff2020" emissiveIntensity={lit * 3} />
+          </mesh>
+        )
       })}
       {info.kind === 'fm' && (['T', 'R'] as const).map((name, i) => {
         const [x, , z] = toWorld(transform(info.body![i], part))
