@@ -61,3 +61,5 @@ aside label { display: block; margin: 4px 0; }
 .lesson details { border: 1px solid var(--border); border-radius: 6px; padding: 6px 10px; margin: 6px 0; }
 .lesson summary { cursor: pointer; font-weight: 600; }
 .try li { margin: 6px 0; }
+
+header select.lang { margin-left: 8px; padding: 4px 6px; font: inherit; border-radius: 6px; border: 1px solid var(--border); background: var(--bg); color: inherit; }
